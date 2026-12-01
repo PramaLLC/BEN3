@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 from transformers import DINOv3ViTConfig, DINOv3ViTModel
 import math
 import os
+from huggingface_hub import hf_hub_download
 
 torch.set_float32_matmul_precision("highest")
 
@@ -315,7 +316,23 @@ class BEN3:
         self._compile_mode = compile_mode
         if compile_model:
             self.compile(mode=compile_mode)
+            
+    @classmethod
+    def from_pretrained(
+        cls,
+        repo_id: str,
+        filename: str = "ben3.pth",
+        **kwargs,
+    ):
+        checkpoint_path = hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+        )
 
+        return cls(
+            checkpoint_path=checkpoint_path,
+            **kwargs,
+        )
 
     def eval(self):
         self.model.eval()
