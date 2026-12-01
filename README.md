@@ -11,9 +11,12 @@ BEN3 (Background Erase Network) is our next-generation image and video backgroun
 
 Built on multi-hypothesis segmentation and a DINOv3 visual encoder, BEN3 is designed for high-quality foreground segmentation, fine-detail preservation, and efficient image and video processing. It supports single-image inference, batched image processing, transparent video generation, and background replacement.
 
+
 ## Image Background Removal Demo
 
-<!-- Add a qualitative image comparison here when available. -->
+<p align="center">
+  <img src="assets/BEN3-sheet-2.jpeg" width="50%" alt="BEN3 Image Background Removal Results">
+</p>
 
 Try the full BEN3 model directly at [backgrounderase.com](https://backgrounderase.com/).
 
@@ -21,9 +24,13 @@ Try the full BEN3 model directly at [backgrounderase.com](https://backgrounderas
 
 BEN3 supports transparent video output and background replacement.
 
-[![BEN3 Video Background Removal Demo](https://img.youtube.com/vi/zXS0MacHUfs/maxresdefault.jpg)](https://www.youtube.com/watch?v=zXS0MacHUfs)
-
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=zXS0MacHUfs">
+    <img src="https://img.youtube.com/vi/zXS0MacHUfs/maxresdefault.jpg" width="65%" alt="BEN3 Video Background Removal Demo">
+  </a>
+</p>
 *Click the image above to watch BEN3 in action.*
+
 
 ## Model Access
 
