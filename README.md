@@ -6,6 +6,7 @@
 [![GitHub](https://img.shields.io/badge/GitHub-BEN3-black.svg)](https://github.com/PramaLLC/BEN3/)
 [![Website](https://img.shields.io/badge/Website-backgrounderase.com-104233)](https://backgrounderase.com/)
 [![API](https://img.shields.io/badge/API-Get%20Started-blue.svg)](https://backgrounderase.com/docs)
+[![Hugging Face Space](https://img.shields.io/badge/🤗%20Hugging%20Face-Try%20Demo-yellow.svg)](https://huggingface.co/spaces/PramaLLC/BEN3)
 
 BEN3 (Background Erase Network) is our next-generation image and video background removal model, developed by BackgroundErase / Prama LLC.
 
