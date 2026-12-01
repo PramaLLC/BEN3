@@ -1,20 +1,4 @@
----
-license: mit
-pipeline_tag: image-segmentation
-library_name: pytorch
-tags:
-  - ben3
-  - background-removal
-  - video-background-removal
-  - image-segmentation
-  - dichotomous-image-segmentation
-  - foreground-segmentation
-  - mask-generation
-  - multi-hypothesis
-  - dinov3
-  - pytorch
-  - pytorch_model_hub_mixin
----
+
 
 # BEN3: Background Erase Network
 
