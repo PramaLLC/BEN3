@@ -15,6 +15,8 @@ from transformers import DINOv3ViTConfig, DINOv3ViTModel
 import math
 import os
 from huggingface_hub import hf_hub_download
+from huggingface_hub.utils import EntryNotFoundError
+from safetensors.torch import load_file
 
 torch.set_float32_matmul_precision("highest")
 
@@ -268,154 +270,38 @@ class MultiMaskHead(nn.Module):
 
 PILInput = Union[Image.Image, Sequence[Image.Image]]
 
-class BEN3:
-    def __init__(
-        self,
-        checkpoint_path: str,
-        image_size: int = 1024,
-        device: str = "cuda" if torch.cuda.is_available() else "cpu",
-        use_fp16: bool = True,
-        compile_model: bool = False,
-        compile_mode: str = "reduce-overhead",
-    ):
-        self.image_size = int(image_size)
-        if self.image_size <= 0:
-            raise ValueError("image_size must be > 0")
-
-        self._requested_fp16 = bool(use_fp16)
-        self.device = torch.device(device)
-        self.use_fp16 = self._requested_fp16 and self.device.type == "cuda"
-        self.fp = torch.float16 if self.use_fp16 else torch.float32
-        self.amp_dtype = torch.float16
-
-        self.model = DPTSegmentation().to(
-            device=self.device,
-            dtype=self.fp,
-        ).eval()
-
-
-        model_checkpoint = torch.load(
-            checkpoint_path,
-            map_location="cpu",
-            weights_only=True,
-        )
-
-        self.model.load_state_dict(model_checkpoint, strict=True)
-        self._imagenet_mean = torch.tensor(
-            [0.485, 0.456, 0.406],
-            dtype=torch.float32,
-            device=self.device,
-        ).view(1, 3, 1, 1)
-        self._imagenet_std = torch.tensor(
-            [0.229, 0.224, 0.225],
-            dtype=torch.float32,
-            device=self.device,
-        ).view(1, 3, 1, 1)
-
-        self._compiled = False
-        self._compile_mode = compile_mode
-        if compile_model:
-            self.compile(mode=compile_mode)
-            
-    @classmethod
-    def from_pretrained(
-        cls,
-        repo_id: str,
-        filename: str = "ben3.pth",
-        **kwargs,
-    ):
-        checkpoint_path = hf_hub_download(
-            repo_id=repo_id,
-            filename=filename,
-        )
-
-        return cls(
-            checkpoint_path=checkpoint_path,
-            **kwargs,
-        )
-
-    def eval(self):
-        self.model.eval()
-        return self
-
-    def train(self, mode: bool = True):
-        self.model.train(mode)
-        return self
-
-    def to(self, device: Union[str, torch.device]):
-        self.device = torch.device(device)
-        self.use_fp16 = self._requested_fp16 and self.device.type == "cuda"
-        self.fp = torch.float16 if self.use_fp16 else torch.float32
-
-        self.model = self.model.to(
-            device=self.device,
-            dtype=self.fp,
-        )
-        self._imagenet_mean = self._imagenet_mean.to(self.device)
-        self._imagenet_std = self._imagenet_std.to(self.device)
-        return self
-
-    def cuda(self, device: Optional[Union[int, str, torch.device]] = None):
-        if device is None:
-            target = torch.device("cuda")
-        elif isinstance(device, int):
-            target = torch.device(f"cuda:{device}")
+def _match_dinov3_keys(checkpoint, model):
+    # Transformers releases use either encoder.layer or encoder.model.layer.
+    expected = model.state_dict()
+    for key in tuple(checkpoint):
+        if key in expected:
+            continue
+        if key.startswith("encoder.layer."):
+            alternate = key.replace("encoder.layer.", "encoder.model.layer.", 1)
+        elif key.startswith("encoder.model.layer."):
+            alternate = key.replace("encoder.model.layer.", "encoder.layer.", 1)
         else:
-            target = torch.device(device)
-        return self.to(target)
+            continue
+        if alternate in expected and alternate not in checkpoint:
+            checkpoint[alternate] = checkpoint.pop(key)
+    return checkpoint
 
-    def cpu(self):
-        return self.to("cpu")
 
-    def compile(self, mode: str = "reduce-overhead"):
-        if not hasattr(torch, "compile"):
-            raise RuntimeError("torch.compile requires a supported PyTorch 2.x build")
-        if self._compiled:
-            return self
-        self.model = torch.compile(self.model, mode=mode)
-        self._compiled = True
-        self._compile_mode = mode
-        return self
+def select_hypothesis(masks, scores, hypothesis=None):
+    if hypothesis is None:
+        indices = scores.argmax(dim=1, keepdim=True)
+        indices = indices[:, :, None, None].expand(-1, 1, *masks.shape[-2:])
+        return masks.gather(1, indices).squeeze(1)
+    if type(hypothesis) is not int or not 0 <= hypothesis < masks.shape[1]:
+        raise ValueError(f"hypothesis must be None or an integer in [0, {masks.shape[1] - 1}]")
+    return masks[:, hypothesis]
 
-    def _autocast_context(self):
-        if self.use_fp16:
-            return torch.autocast(
-                device_type="cuda",
-                dtype=self.amp_dtype,
-            )
-        return nullcontext()
 
+class _BEN3Inference:
     @torch.inference_mode()
-    def forward(self, image_batch: torch.Tensor) -> torch.Tensor:
-        if image_batch.ndim != 4:
-            raise ValueError(
-                f"Expected image_batch [B,3,H,W], got {tuple(image_batch.shape)}"
-            )
-        if image_batch.shape[1] != 3:
-            raise ValueError(
-                f"Expected 3 input channels, got {image_batch.shape[1]}"
-            )
-
-        image_batch = image_batch.to(
-            device=self.device,
-            dtype=torch.float32,
-            non_blocking=True,
-        )
-        base_batch = (
-            image_batch - self._imagenet_mean
-        ) / self._imagenet_std
-
-        with self._autocast_context():
-            pred_masks, aux_out = self.model(base_batch)
-            pred_masks = torch.sigmoid(pred_masks)
-            best_idx = aux_out.argmax(dim=1)
-            batch_idx = torch.arange(
-                pred_masks.shape[0],
-                device=pred_masks.device,
-            )
-            best_mask = pred_masks[batch_idx, best_idx]
-
-        return best_mask
+    def forward(self, image_batch: torch.Tensor, hypothesis: Optional[int] = None) -> torch.Tensor:
+        masks, scores = self.predict_hypotheses(image_batch)
+        return select_hypothesis(masks, scores, hypothesis)
 
     def _rgb_arrays_to_tensor(
         self,
@@ -503,7 +389,7 @@ class BEN3:
         refined_one: torch.Tensor,
         output_hw: Tuple[int, int],
     ) -> np.ndarray:
-        return BEN3._postprocess_batch_same_size(
+        return _BEN3Inference._postprocess_batch_same_size(
             refined_one,
             output_hw,
         )[0]
@@ -511,6 +397,7 @@ class BEN3:
     def predict_masks(
         self,
         images: Sequence[Image.Image],
+        hypothesis: Optional[int] = None,
     ) -> List[np.ndarray]:
         images = list(images)
         if not images:
@@ -525,7 +412,7 @@ class BEN3:
             sizes_wh.append(size_wh)
 
         batch_tensor = torch.stack(tensors, dim=0)
-        refined = self.forward(batch_tensor)
+        refined = self.forward(batch_tensor, hypothesis)
 
         if all(size == sizes_wh[0] for size in sizes_wh):
             out_w, out_h = sizes_wh[0]
@@ -546,14 +433,14 @@ class BEN3:
 
         return masks
 
-    def inference(self, images: PILInput):
+    def inference(self, images: PILInput, hypothesis: Optional[int] = None):
         single_input = isinstance(images, Image.Image)
         image_list = [images] if single_input else list(images)
 
         if not image_list:
             return []
 
-        masks = self.predict_masks(image_list)
+        masks = self.predict_masks(image_list, hypothesis)
         foregrounds: List[Image.Image] = []
         mask_images: List[Image.Image] = []
 
@@ -831,6 +718,149 @@ class BEN3:
             raw_output.replace(final_output)
 
         return str(final_output)
+
+
+class BEN3(_BEN3Inference):
+    def __init__(
+        self,
+        checkpoint_path: str,
+        image_size: int = 1024,
+        device: str = "cuda" if torch.cuda.is_available() else "cpu",
+        use_fp16: bool = True,
+        compile_model: bool = False,
+        compile_mode: str = "reduce-overhead",
+    ):
+        self.image_size = int(image_size)
+        if self.image_size <= 0:
+            raise ValueError("image_size must be > 0")
+
+        self._requested_fp16 = bool(use_fp16)
+        self.device = torch.device(device)
+        self.use_fp16 = self._requested_fp16 and self.device.type == "cuda"
+        self.fp = torch.float16 if self.use_fp16 else torch.float32
+        self.model = DPTSegmentation().eval()
+        if Path(checkpoint_path).suffix.lower() == ".safetensors":
+            checkpoint = load_file(checkpoint_path, device="cpu")
+        else:
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+        self.model.load_state_dict(_match_dinov3_keys(checkpoint, self.model), strict=True)
+        del checkpoint
+        self._move_model()
+        self._imagenet_mean = torch.tensor(
+            [0.485, 0.456, 0.406],
+            dtype=torch.float32,
+            device=self.device,
+        ).view(1, 3, 1, 1)
+        self._imagenet_std = torch.tensor(
+            [0.229, 0.224, 0.225],
+            dtype=torch.float32,
+            device=self.device,
+        ).view(1, 3, 1, 1)
+
+        self._compiled = False
+        self._compile_mode = compile_mode
+        if compile_model:
+            self.compile(mode=compile_mode)
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        repo_id: str,
+        filename: Optional[str] = None,
+        **kwargs,
+    ):
+        if filename is None:
+            try:
+                checkpoint_path = hf_hub_download(repo_id=repo_id, filename="ben3.safetensors")
+            except EntryNotFoundError:
+                checkpoint_path = hf_hub_download(repo_id=repo_id, filename="ben3.pth")
+        else:
+            checkpoint_path = hf_hub_download(repo_id=repo_id, filename=filename)
+
+        return cls(
+            checkpoint_path=checkpoint_path,
+            **kwargs,
+        )
+
+    def eval(self):
+        self.model.eval()
+        return self
+
+    def train(self, mode: bool = True):
+        self.model.train(mode)
+        return self
+
+    def _move_model(self):
+        # Rotary frequencies are generated in FP32 and reused at every resolution.
+        rope = self.model.encoder.rope_embeddings
+        inv_freq = rope.inv_freq
+        self.model.to(device=self.device, dtype=self.fp)
+        rope.inv_freq = inv_freq.to(device=self.device)
+
+    def to(self, device: Union[str, torch.device]):
+        self.device = torch.device(device)
+        self.use_fp16 = self._requested_fp16 and self.device.type == "cuda"
+        self.fp = torch.float16 if self.use_fp16 else torch.float32
+
+        self._move_model()
+        self._imagenet_mean = self._imagenet_mean.to(self.device)
+        self._imagenet_std = self._imagenet_std.to(self.device)
+        return self
+
+    def cuda(self, device: Optional[Union[int, str, torch.device]] = None):
+        if device is None:
+            target = torch.device("cuda")
+        elif isinstance(device, int):
+            target = torch.device(f"cuda:{device}")
+        else:
+            target = torch.device(device)
+        return self.to(target)
+
+    def cpu(self):
+        return self.to("cpu")
+
+    def compile(self, mode: str = "reduce-overhead"):
+        if not hasattr(torch, "compile"):
+            raise RuntimeError("torch.compile requires a supported PyTorch 2.x build")
+        if self._compiled:
+            return self
+        self.model = torch.compile(self.model, mode=mode)
+        self._compiled = True
+        self._compile_mode = mode
+        return self
+
+    def _autocast_context(self):
+        if self.use_fp16:
+            return torch.autocast(
+                device_type="cuda",
+                dtype=torch.float16,
+            )
+        return nullcontext()
+
+    @torch.inference_mode()
+    def predict_hypotheses(self, image_batch: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Return all foreground probabilities [B,3,H,W] and ranking logits [B,3]."""
+        if image_batch.ndim != 4:
+            raise ValueError(
+                f"Expected image_batch [B,3,H,W], got {tuple(image_batch.shape)}"
+            )
+        if image_batch.shape[1] != 3:
+            raise ValueError(
+                f"Expected 3 input channels, got {image_batch.shape[1]}"
+            )
+
+        image_batch = image_batch.to(
+            device=self.device,
+            dtype=torch.float32,
+            non_blocking=True,
+        )
+        base_batch = (
+            image_batch - self._imagenet_mean
+        ) / self._imagenet_std
+
+        with self._autocast_context():
+            logits, scores = self.model(base_batch.to(dtype=self.fp))
+            return logits.sigmoid(), scores
 
 
 class _MP4Writer:

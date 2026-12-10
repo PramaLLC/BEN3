@@ -88,9 +88,28 @@ Clone/download the model repository, install `requirements.txt`, then:
 from PIL import Image
 from ben3 import BEN3
 
-model = BEN3("ben3.pth", device="cuda")
+model = BEN3("ben3.safetensors", device="cuda")
 foreground, mask = model.inference(Image.open("input.jpg"))
 foreground.save("foreground.png")
+```
+
+`from_pretrained` prefers `ben3.safetensors` and falls back to `ben3.pth` when safetensors is unavailable in the model repo. You can also pass `ben3.pth` directly to `BEN3`.
+
+## ONNX Runtime
+
+Download `ben3.onnx` from the [Hugging Face model repo](https://huggingface.co/PramaLLC/BEN3). From this checkout, install the ONNX dependencies and run inference.
+
+```bash
+pip install '.[onnx]'
+ben3 image input.jpg foreground.png --weights ben3.onnx --device cpu
+```
+
+The FP32 graph takes a dynamic batch of 1024×1024 RGB images in `[B, 3, H, W]` format scaled to `[0, 1]`. It returns three foreground masks and their ranking logits. For CUDA, install `onnxruntime-gpu` in place of `onnxruntime` and use `--device cuda`.
+
+To export from either checkpoint format with PyTorch 2.6 or later, run:
+
+```bash
+python -m ben3.onnx ben3.safetensors ben3.onnx --image-size 1024
 ```
 
 ## Batched Image Inference
@@ -173,7 +192,7 @@ The full BEN3 pipeline introduces a second-stage fusion network that jointly pro
 - **Image inference:** single or batched
 - **Video inference:** batched frame inference with transparent WebM or composited MP4 output
 
-The full DINOv3 encoder state is expected inside `ben3.pth`. The included code instantiates the encoder architecture from configuration and does not separately download Meta's backbone weights.
+Both `ben3.safetensors` and `ben3.pth` include the full DINOv3 encoder state. The included code instantiates the encoder architecture from configuration and does not separately download Meta's backbone weights.
 
 ## Training Data
 
