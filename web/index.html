@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090b">
+  <title>BEN3 · 本地抠图与视频抠像</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=fluid-workspace-1">
+  <script src="/static/app.js?v=fluid-workspace-1" type="module"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 2-2.5 2-2.5 4M12 17h.01"/></symbol>
+  </svg>
+
+  <main aria-label="BEN3 本地图片与视频抠像">
+    <section class="workspace" aria-label="图片抠图工作台" id="workspace">
+      <aside class="asset-panel" aria-label="素材列表">
+        <div class="asset-panel-head"><h2>素材列表</h2><span id="image-count">0</span></div>
+        <div id="image-list" class="image-list" role="group" aria-label="已添加的素材"></div>
+        <p class="asset-empty" id="asset-empty">还没有素材。拖入图片或视频，或点击下方“添加素材”。</p>
+        <div class="asset-actions">
+          <button class="primary-button upload-trigger"><svg class="icon"><use href="#i-plus"/></svg>添加素材</button>
+          <button id="example-button" title="添加示例图片">使用示例</button>
+        </div>
+        <p class="asset-note">支持多选 · 自动依次处理</p>
+      </aside>
+
+      <section class="editor" aria-label="素材预览">
+        <div class="editor-toolbar">
+          <div class="view-tabs" role="group" aria-label="预览模式">
+            <button data-view="original" aria-pressed="false" disabled>原图</button>
+            <button data-view="compare" aria-pressed="false" disabled>对比</button>
+            <button data-view="result" aria-pressed="true">结果</button>
+          </div>
+          <div class="background-tools" aria-label="预览背景">
+            <span class="toolbar-label">背景</span>
+            <div class="swatches" role="group" aria-label="背景颜色">
+              <button class="swatch" data-background="transparent" data-name="透明" aria-label="透明背景" aria-pressed="false" title="透明背景"><span class="color-chip checker"></span></button>
+              <button class="swatch selected" data-background="checker-dark" data-name="暗色棋盘" aria-label="暗色棋盘格" aria-pressed="true" title="暗色棋盘格（透明导出）"><span class="color-chip checker-dark"></span></button>
+              <button class="swatch" data-background="000000" data-name="纯黑" aria-label="黑色背景" aria-pressed="false" title="纯黑背景"><span class="color-chip" style="background:#000"></span></button>
+              <button class="swatch" data-background="ffffff" data-name="纯白" aria-label="白色背景" aria-pressed="false" title="纯白背景"><span class="color-chip" style="background:#fff"></span></button>
+            </div>
+            <label class="custom-color"><span>自定义</span><input id="custom-color" type="color" value="#737380" aria-label="自定义背景颜色"><span id="color-value" hidden>#737380</span></label>
+            <span id="background-name" class="background-name">暗色棋盘</span>
+          </div>
+          <span id="dimensions" class="dimensions"></span>
+          <button class="icon-button" id="expand-button" aria-label="展开预览" title="展开预览"><svg class="icon"><use href="#i-expand"/></svg></button>
+        </div>
+
+        <div id="dropzone" class="dropzone" aria-label="图片预览和拖放区域">
+          <div class="empty-state" id="empty-state">
+            <span class="empty-icon"><svg class="icon"><use href="#i-image"/></svg></span>
+            <h2>拖入图片或视频开始抠像</h2>
+            <p>选择素材，也可使用 <kbd>⌘</kbd> <kbd>V</kbd> 粘贴图片</p>
+            <button class="primary-button upload-trigger"><svg class="icon"><use href="#i-upload"/></svg>选择素材</button>
+            <span class="formats">图片最大 30 MB · 视频最大 1 GB<br>PNG / JPEG / WebP / MP4 / MOV / WebM 等</span>
+          </div>
+
+          <div class="preview-area" id="preview-area" hidden>
+            <div class="image-viewport" id="image-viewport" tabindex="0" aria-label="图片画布，滚轮缩放，拖动平移，双击适应画布">
+              <div class="image-frame checker" id="image-frame">
+                <img id="result-image" class="preview-image" alt="抠图结果" draggable="false">
+                <img id="original-image" class="preview-image original-layer" alt="原图" draggable="false" hidden>
+                <video id="result-video" class="preview-image" aria-label="抠像结果视频" playsinline muted loop preload="metadata" hidden></video>
+                <video id="original-video" class="preview-image original-layer" aria-label="原始视频" playsinline muted loop preload="metadata" hidden></video>
+                <div id="compare-line" class="compare-line" hidden><button id="compare-handle" class="compare-handle" aria-label="拖动对比分隔线" title="拖动对比原图与结果">‹ ›</button></div>
+                <input id="compare-slider" class="compare-slider" type="range" min="0" max="100" value="50" aria-label="原图与抠图结果对比" hidden>
+              </div>
+              <div class="image-loading" id="image-loading" hidden><span class="spinner"></span><strong id="processing-label">正在去除背景…</strong><span>素材正在本机处理</span></div>
+            </div>
+            <div class="preview-caption"><span id="preview-label">透明背景</span><span id="processing-time"></span></div>
+          </div>
+          <div class="drag-overlay" id="drag-overlay" hidden><svg class="icon"><use href="#i-upload"/></svg><strong>松开导入素材</strong><span>支持图片和视频</span></div>
+        </div>
+
+        <div class="video-player" id="video-player" hidden aria-label="视频播放控制"><button id="video-toggle" disabled>播放</button><span id="video-time">00:00.0</span><input id="video-seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="视频播放进度" disabled><span id="video-duration">00:00.0</span><button id="video-sound" aria-pressed="false" disabled>声音关</button></div>
+
+        <div class="canvas-toolbar">
+          <div class="zoom-controls" role="group" aria-label="画布缩放">
+            <button id="zoom-out" aria-label="缩小图片" title="缩小（−）" disabled>−</button>
+            <select id="zoom-select" aria-label="图片缩放比例" disabled>
+              <option value="fit">适应画布</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option><option value="custom" hidden></option>
+            </select>
+            <button id="zoom-in" aria-label="放大图片" title="放大（+）" disabled>+</button>
+            <button id="zoom-fit" title="适应画布（0）" disabled>适应</button>
+            <button id="zoom-actual" title="按图片实际像素显示（1）" disabled>1:1</button>
+          </div>
+          <span class="canvas-hint">滚轮缩放 / 拖动平移 / 双击复位</span>
+        </div>
+        <div class="editor-footer"><span><span class="status-dot"></span><span id="editor-status" role="status">等待导入图片</span></span><span class="paste-hint">本地处理</span></div>
+      </section>
+
+      <aside class="settings" aria-label="导出设置">
+        <div class="settings-heading"><h2>导出设置</h2></div>
+        <div class="settings-body">
+          <section class="setting-section"><h3>输出设置</h3><dl class="export-details"><div><dt>文件格式</dt><dd id="export-format">PNG</dd></div><div><dt>输出尺寸</dt><dd id="export-dimensions">—</dd></div><div><dt>背景</dt><dd id="export-background">透明</dd></div><div id="video-audio-row" hidden><dt>音频</dt><dd id="export-audio">保留</dd></div></dl><p class="field-hint" id="export-hint">保持原图尺寸，导出当前选择的背景。</p></section>
+          <section class="setting-section file-section"><h3>当前素材</h3><div class="file-info" id="file-info"><span class="file-icon"><svg class="icon"><use href="#i-image"/></svg></span><div><strong id="file-name">未选择素材</strong><span id="file-detail">添加后自动开始处理</span></div></div><div id="job-progress" class="job-progress" hidden><progress id="processing-progress" max="100" value="0"></progress><span id="progress-label"></span><button id="cancel-button">停止处理</button></div><p class="error-message" id="job-error" hidden></p><button class="retry-button" id="retry-button" hidden>重新处理 ↻</button></section>
+        </div>
+        <div class="export-section"><div class="export-info"><span id="export-summary">PNG / 原尺寸</span><span id="export-mode">透明背景</span></div><button id="download-button" class="primary-button download-button" disabled><svg class="icon"><use href="#i-download"/></svg><span id="download-label">下载 PNG</span></button><p id="download-note">请选择素材</p><progress id="export-progress" max="100" value="0" hidden></progress></div>
+      </aside>
+    </section>
+    <footer class="app-footer"><span><strong>BEN3</strong><span class="footer-separator">/</span>图片与视频抠像</span><div><span class="local-badge"><span class="status-dot"></span>本地运行</span><button id="help-button" class="help-button"><svg class="icon"><use href="#i-help"/></svg>使用帮助</button></div></footer>
+  </main>
+
+  <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff,.tif,.tiff,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm,.mkv,.avi" multiple hidden>
+  <div class="toast" id="toast" role="alert" hidden></div>
+  <dialog id="help-dialog"><div class="dialog-heading"><h2>使用帮助</h2><button class="icon-button" id="close-help" aria-label="关闭帮助"><svg class="icon"><use href="#i-close"/></svg></button></div><ol class="help-steps"><li><strong>添加素材</strong><p>添加图片或视频，支持多选、拖入文件和粘贴图片。视频逐帧处理，可停止后重试。</p></li><li><strong>检查细节</strong><p>滚轮缩放、拖动平移；1:1 查看实际像素，双击恢复全图。对比模式可拖动绿色分隔线。</p></li><li><strong>导出结果</strong><p>图片下载 PNG；透明视频下载 WebM，纯色背景视频导出 MP4，原片音频会保留。视频下方可播放、定位和开关声音。</p></li></ol><p class="help-note">素材在本机处理，记录保存在 outputs/studio。使用时保持启动窗口打开。</p></dialog>
+</body>
+</html>

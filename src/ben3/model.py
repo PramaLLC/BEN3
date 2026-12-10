@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from contextlib import nullcontext
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
@@ -503,6 +503,7 @@ class _BEN3Inference:
         rgb_value: Tuple[int, int, int] = (0, 255, 0),
         max_frames: Optional[int] = None,
         add_audio: bool = True,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> str:
         if batch < 1:
             raise ValueError("batch must be >= 1")
@@ -688,6 +689,8 @@ class _BEN3Inference:
                         end="\r",
                         flush=True,
                     )
+                if progress_callback is not None:
+                    progress_callback(source_frames_read, expected_source_frames or 0)
 
             flush_batch()
 
